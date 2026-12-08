@@ -118,7 +118,7 @@
       -webkit-backdrop-filter: blur(12px);
       border-radius: 14px;
       padding: 14px 18px;
-      min-width: 345px;
+      min-width: 430px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
       z-index: 10;
     }
@@ -166,7 +166,7 @@
 
     .metrics-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 14px;
       padding-top: 10px;
       border-top: 1px solid var(--panel-border);
@@ -176,6 +176,7 @@
       font-size: 11px;
       color: var(--text-muted);
       margin-bottom: 2px;
+      white-space: nowrap;
     }
 
     .metric-value {
@@ -191,6 +192,7 @@
       font-weight: 600;
       color: var(--text-muted);
       margin-top: 1px;
+      white-space: nowrap;
     }
 
     /* Top-Right Toggle Button & Control Panel */
@@ -323,6 +325,10 @@
     <div class="hud-subtitle">Amorphous Core • Hermetically Sealed</div>
     <div class="metrics-grid">
       <div>
+        <div class="metric-label">Ambient Temp</div>
+        <div class="metric-value" id="hud-ambient">31.0°C</div>
+      </div>
+      <div>
         <div class="metric-label">Top Oil Temp</div>
         <div class="metric-value" id="hud-top-oil">52.0°C</div>
       </div>
@@ -368,6 +374,7 @@
     const params = new URLSearchParams(window.location.search);
     const unitName = params.get("unit") || params.get("tr") || "TR-03";
     const RATED_KVA = 800;
+    const initAmbient = parseFloat(params.get("amb")) || 31.0;
     const initTopOil = parseFloat(params.get("topOil")) || 52.0;
     const initFinTemp = parseFloat(params.get("fin")) || 46.0;
     const initLoadKva = parseFloat(params.get("load")) || 320.0;
@@ -743,12 +750,14 @@
     }
 
     // Thermal & Load Telemetry Update Logic
+    const hudAmbient = document.getElementById("hud-ambient");
     const hudTopOil = document.getElementById("hud-top-oil");
     const hudFinTemp = document.getElementById("hud-fin-temp");
     const hudLoadKva = document.getElementById("hud-load-kva");
     const hudLoadPct = document.getElementById("hud-load-pct");
     const statusBadge = document.getElementById("status-badge");
     const statusDot = document.getElementById("status-dot");
+    let currentAmbient = initAmbient;
     let currentFinTemp = initFinTemp;
     let currentLoadKva = initLoadKva;
 
@@ -765,18 +774,23 @@
       return "#38bdf8";
     }
 
-    window.updateTransformerTelemetry = function(topOilTemp, finTemp, virtualLoadKva) {
+    window.updateTransformerTelemetry = function(topOilTemp, finTemp, virtualLoadKva, ambientTemp) {
       const tOil = Number(topOilTemp);
       const tFin = Number(finTemp);
       const vLoad = (virtualLoadKva !== undefined && !isNaN(Number(virtualLoadKva)))
         ? Number(virtualLoadKva)
         : currentLoadKva;
+      const tAmb = (ambientTemp !== undefined && !isNaN(Number(ambientTemp)))
+        ? Number(ambientTemp)
+        : currentAmbient;
 
+      currentAmbient = tAmb;
       currentFinTemp = tFin;
       currentLoadKva = vLoad;
 
       const loadPct = (vLoad / RATED_KVA) * 100.0;
 
+      hudAmbient.textContent = `${tAmb.toFixed(1)}°C`;
       hudTopOil.textContent = `${tOil.toFixed(1)}°C`;
       hudFinTemp.textContent = `${tFin.toFixed(1)}°C`;
       hudLoadKva.textContent = `${vLoad.toFixed(0)} kVA`;
@@ -847,7 +861,8 @@
         window.updateTransformerTelemetry(
           event.data.topOilTemp,
           event.data.finTemp ?? currentFinTemp,
-          event.data.virtualLoadKva ?? currentLoadKva
+          event.data.virtualLoadKva ?? currentLoadKva,
+          event.data.ambientTemp ?? currentAmbient
         );
       }
     });
@@ -921,8 +936,8 @@
           const finTemp = topOil - 0.28 * (topOil - ambient);
           const loadKva = Number(latest.virtual_load_kva || 0);
 
-          window.updateTransformerTelemetry(topOil, finTemp, loadKva);
-          console.log(`[Live Sync] ${unitName} | Load: ${loadKva.toFixed(0)} kVA | TopOil: ${topOil.toFixed(1)}°C | Fin: ${finTemp.toFixed(1)}°C | At: ${latest.recorded_at}`);
+          window.updateTransformerTelemetry(topOil, finTemp, loadKva, ambient);
+          console.log(`[Live Sync] ${unitName} | Load: ${loadKva.toFixed(0)} kVA | Amb: ${ambient.toFixed(1)}°C | TopOil: ${topOil.toFixed(1)}°C | Fin: ${finTemp.toFixed(1)}°C | At: ${latest.recorded_at}`);
         } else {
           console.warn(`[Live Sync] เชื่อมต่อสำเร็จ แต่ไม่พบข้อมูลของ ${unitName} (ตรวจสอบสิทธิ์ RLS ใน Supabase)`);
         }
@@ -933,7 +948,7 @@
 
     // Initialize
     setTheme(initTheme);
-    window.updateTransformerTelemetry(initTopOil, initFinTemp, initLoadKva);
+    window.updateTransformerTelemetry(initTopOil, initFinTemp, initLoadKva, initAmbient);
 
     // ดึงข้อมูลทันทีที่เปิดหน้าเว็บ และอัปเดตซ้ำทุกๆ 5 วินาที
     fetchLatestFromSupabase();
